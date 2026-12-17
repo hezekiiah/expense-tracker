@@ -221,7 +221,7 @@ function settings() {
 
 // ---------- shell ----------
 function gate() {
-  return `<div class="gate"><h1>Cutoff Expense Tracker</h1><div class="mu">Sign in once and your data follows you to your phone, iPad and laptop.</div><button class="btn" data-a="signin">Sign in with Google</button><button class="btn sec2" data-a="local">Use on this device only</button><div class="mu sm">You can sign in later from Settings.</div></div>`;
+  return `<div class="gate"><h1>Budget Expense Tracker</h1><div class="mu">Sign in once and your data follows you to your phone, iPad and laptop.</div><button class="btn" data-a="signin">Sign in with Google</button><button class="btn sec2" data-a="local">Use on this device only</button><div class="mu sm">You can sign in later from Settings.</div></div>`;
 }
 
 function render() {

@@ -1,4 +1,4 @@
-# Cutoff Expense Tracker
+# Budget Expense Tracker
 
 A personal expense tracker for 15th and 30th cutoffs, in Philippine pesos. It is a web app you can add to your phone, iPad or laptop home screen (a PWA). No build step: plain HTML, CSS and JavaScript.
 
