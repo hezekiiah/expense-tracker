@@ -52,7 +52,7 @@ export const setPushHook = (fn) => { pushHook = fn; };
 // Fills in fields that older saved data does not have yet.
 function normalize(s) {
   (s.debts || []).forEach((d) => { if (!d.type) d.type = 'card'; });
-  (s.inst || []).forEach((i) => { if (!i.cut) i.cut = '30'; if (!i.due) i.due = 1; });
+  (s.inst || []).forEach((i) => { if (!i.cut) i.cut = '30'; if (!i.due) i.due = 1; if (i.card == null) i.card = ''; });
   return s;
 }
 function load() {
@@ -128,7 +128,7 @@ export function calc(p) {
   const debts = state.debts.filter((d) => d.cut === p.type && d.plan != null && d.plan > 0)
     .map((d) => ({ id: d.id, n: d.n, a: d.plan, k: 'd', min: Math.min(d.plan, d.min || 0), due: dueDate(d, p) }));
   // an installment stays on the sheet for the cutoff where you ticked its last month
-  const inst = state.inst.filter((i) => i.cut === p.type && (i.paid < i.months || isPaid(p, i.id)))
+  const inst = state.inst.filter((i) => !linkOf(i) && i.cut === p.type && (i.paid < i.months || isPaid(p, i.id)))
     .map((i) => ({ id: i.id, n: i.n, a: i.monthly, k: 'i', due: dueDate(i, p) }));
   const all = lines.concat(debts, inst);
   const sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
@@ -142,7 +142,9 @@ export function calc(p) {
   return { salary, lines, debts, inst, instSum: sk('i'), all, planSum, tithe, needs, wants, sd, total, ex, logged: nE + wE, avail: salary - total, rem: salary - total - nE - wE };
 }
 
-export const instLeft = () => state.inst.reduce((t, i) => t + Math.max(i.months - i.paid, 0) * i.monthly, 0);
+// An installment charged to a card is paid through that card. The month now on the card's balance is already in that balance.
+export const linkOf = (i) => (i.card ? state.debts.find((d) => d.id === i.card) || null : null);
+export const instLeft = () => state.inst.reduce((t, i) => t + Math.max(i.months - i.paid - (linkOf(i) ? 1 : 0), 0) * i.monthly, 0);
 export const cardsLeft = (type) => state.debts.filter((d) => d.type === type).reduce((t, d) => t + d.bal, 0);
 export function totalDebt() { return cardsLeft('card') + cardsLeft('paylater') + instLeft(); }
 export function recordDebtHistory(t) {
@@ -156,12 +158,14 @@ export function togglePaid(p, id) {
   const rec = state.paid[p.key] || (state.paid[p.key] = {});
   const debt = state.debts.find((d) => d.id === id), inst = state.inst.find((i) => i.id === id);
   if (rec[id] !== undefined) {
+    if (debt) Object.keys(rec).filter((k) => k.indexOf('_l:' + id + ':') === 0).forEach((k) => { const li = state.inst.find((x) => x.id === k.split(':')[2]); if (li) li.paid = Math.max(li.paid - 1, 0); delete rec[k]; });
     if (debt) debt.bal += rec[id];
     if (inst) inst.paid = Math.max(inst.paid - 1, 0);
     delete rec[id];
   } else if (debt) {
     const applied = Math.min(debt.plan || 0, debt.bal);
     debt.bal -= applied; rec[id] = applied;
+    state.inst.filter((i) => i.card === id && i.paid < i.months).forEach((i) => { i.paid++; rec['_l:' + id + ':' + i.id] = 1; });
   } else if (inst) {
     inst.paid = Math.min(inst.paid + 1, inst.months); rec[id] = 1;
   } else rec[id] = 0;
