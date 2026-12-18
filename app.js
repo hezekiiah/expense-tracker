@@ -265,7 +265,8 @@ function render() {
 function openForm(o) {
   const d = $('#dlg');
   const f = o.fields.map((x) => {
-    const v = o.values[x.k] == null ? '' : o.values[x.k];
+    let v = o.values[x.k] == null ? '' : o.values[x.k];
+    if (x.t === 'number' && v !== '' && !isNaN(Number(v))) v = Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
     if (x.t === 'color') return `<label>${x.l}</label><div class="sw">${S.COLOR_NAMES.map((n) => `<label><input type="radio" name="${x.k}" value="${n}" ${n === v ? 'checked' : ''} aria-label="${n}"><span style="background:${hex(n)}"></span></label>`).join('')}</div>`;
     if (x.t === 'select') return `<label for="f_${x.k}">${x.l}</label><select id="f_${x.k}" name="${x.k}">${x.o.map((y) => `<option value="${esc(y[0])}" ${String(y[0]) === String(v) ? 'selected' : ''}>${esc(y[1])}</option>`).join('')}</select>`;
     return `<label for="f_${x.k}">${x.l}</label><input id="f_${x.k}" name="${x.k}" ${x.t === 'number' ? 'inputmode="decimal"' : ''} value="${esc(v)}" placeholder="${esc(x.ph || '')}" autocomplete="off">`;
@@ -370,6 +371,18 @@ document.addEventListener('click', (ev) => {
   const el = ev.target.closest('[data-a]'); if (!el || el.disabled) return;
   const fn = actions[el.dataset.a]; if (!fn) return;
   if (fn({ v: el.dataset.v, id: el.dataset.id }) !== false) render();
+});
+// Puts commas in money fields while you type (55842 -> 55,842) and keeps the cursor where it was.
+document.addEventListener('input', (ev) => {
+  const el = ev.target; if (!el.matches || !el.matches('input[inputmode=decimal]')) return;
+  const raw = el.value, pos = el.selectionStart == null ? raw.length : el.selectionStart;
+  const before = raw.slice(0, pos).replace(/[^\d.]/g, '').length;
+  const parts = raw.replace(/[^\d.]/g, '').split('.');
+  const out = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (parts.length > 1 ? '.' + parts.slice(1).join('').slice(0, 2) : '');
+  if (out === raw) return;
+  el.value = out;
+  let c = 0, i = 0; for (; i < out.length && c < before; i++) if (/[\d.]/.test(out[i])) c++;
+  try { el.setSelectionRange(i, i); } catch (e) { /* not supported */ }
 });
 document.addEventListener('change', (ev) => {
   const el = ev.target; if (el.id === 'file') {
