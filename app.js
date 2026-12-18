@@ -5,9 +5,14 @@ const { num, peso: F, uid, calc, today, currentPeriod, periodForType, prevPeriod
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
+const COLORS = { blue: '#5B6CF0', purple: '#A97BEA', teal: '#2FA8A0', green: '#3DA35D', orange: '#E58A4E', pink: '#E0629A', red: '#D2503F', gold: '#D9A21B' };
+const hex = (name) => COLORS[name] || COLORS.blue;
+const dotOf = (name) => `<i class="dot" style="background:${hex(name)}"></i>`;
+// the cutoff you have already finished (not the one you are working on) counts as done
+const doneCut = () => { const t = today(), cur = currentPeriod(t).type; return S.defaultCut(t) !== cur ? cur : null; };
 const money = (n) => (n ? Math.round(n).toLocaleString('en-US') : '');
 
-const ui = { tab: 'home', view: null, cut: currentPeriod(today()).type, dtab: '15', dsec: 'cards', cat: 'Food', pay: 'Mari Bank', amt: '', note: '', mode: localStorage.getItem('et-mode') || '' };
+const ui = { tab: 'home', view: null, cut: S.defaultCut(today()), dtab: '15', dsec: 'cards', cat: 'Food', pay: 'Mari Bank', amt: '', note: '', mode: localStorage.getItem('et-mode') || '' };
 const P = () => periodForType(ui.cut, today());
 
 const IC = {
@@ -56,12 +61,13 @@ function home(p, c) {
     const r = x[3] > 0 ? Math.round(x[2] / x[3] * 100) : 0;
     return `<div class="e ${x[1]}"><div class="f" style="height:${Math.min(r, 100)}%"></div><div class="c"><h3>${x[0]}</h3><div class="nn"><b>${F(x[2])}</b><span>of ${F(x[3])} · ${x[1] === 'ct' ? 'set aside' : r + '%'}</span></div></div></div>`;
   }).join('');
-  const dueItems = S.state.debts.map((d) => ({ d, amt: d.plan == null ? d.bal : d.plan, per: periodForType(d.cut, t) }))
-    .concat(S.state.inst.filter((d) => !S.linkOf(d)).map((d) => ({ d, amt: d.monthly, per: periodForType(d.cut, t) })).filter((x) => x.d.paid < x.d.months || isPaid(x.per, x.d.id)));
+  const done = doneCut();
+  const dueItems = S.state.debts.filter((d) => d.cut !== done).map((d) => ({ d, amt: d.plan == null ? d.bal : d.plan, per: periodForType(d.cut, t) }))
+    .concat(S.state.inst.filter((d) => !S.linkOf(d) && d.cut !== done).map((d) => ({ d, amt: d.monthly, per: periodForType(d.cut, t) })).filter((x) => x.d.paid < x.d.months || isPaid(x.per, x.d.id)));
   const soon = dueItems.map((x) => Object.assign(x, { st: debtStatus(x.d, x.per), dt: dueDate(x.d, x.per) }))
     .filter((x) => x.st[2] !== 99).sort((a, b) => a.dt - b.dt).slice(0, 6).map((x) => {
       const n = x.st[2], tone = n < 0 ? 'bad' : n === 0 ? 'warn' : '';
-      return `<div class="soon ${tone}"><b>${esc(x.d.n)}</b><span>${n < 0 ? 'Overdue ' + -n + 'd' : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : fmtDay(x.dt)} · ${F(x.amt)}</span></div>`;
+      return `<div class="soon ${tone}"><b>${dotOf(x.d.color)} ${esc(x.d.n)}</b><span>${n < 0 ? 'Overdue ' + -n + 'd' : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : fmtDay(x.dt)} · ${F(x.amt)}</span></div>`;
     }).join('') || '<div class="mu sm">Nothing due. Nice.</div>';
   // left at end of each of the last cutoffs
   const per = []; let q = currentPeriod(t);
@@ -111,7 +117,7 @@ function sheet(p, c) {
     else sub = 'Every cutoff' + (paid ? ' · paid' : '');
     if (paid) cls = 'p';
     const amt = x.ask ? `<input inputmode="decimal" placeholder="0" aria-label="${esc(x.n)} amount" value="${money(x.a)}" data-c="ov" data-id="${x.id}">` : `<div class="a">${F(x.a)}</div>`;
-    return `<div class="l ${cls}"><button class="k" data-a="tick" data-id="${x.id}" aria-label="${paid ? esc(x.n) + ' is paid, tap to undo' : 'Mark ' + esc(x.n) + ' as paid'}">${CHECK}</button><div class="m"><b>${esc(x.n)}</b><span>${sub}</span></div>${amt}</div>`;
+    return `<div class="l ${cls}"><button class="k" data-a="tick" data-id="${x.id}" aria-label="${paid ? esc(x.n) + ' is paid, tap to undo' : 'Mark ' + esc(x.n) + ' as paid'}">${CHECK}</button><div class="m"><b>${x.color ? dotOf(x.color) + ' ' : ''}${esc(x.n)}</b><span>${sub}</span></div>${amt}</div>`;
   }).join('');
   const head = (n, dot, items, extra) => items.length ? `<div class="gh"><b><i class="dot ${dot}"></i>${n}</b><span>${F(sum(items, (x) => x.a))}${extra || ''}</span></div>` + rows(items) : '';
   const cards = c.debts.slice().sort((a, b) => a.due - b.due), insts = c.inst.slice().sort((a, b) => a.due - b.due);
@@ -141,7 +147,7 @@ function debts() {
     const sumBox = `<div class="card"><div class="h2">${tab}th cutoff: cards and PayLater</div><div class="lines"><div class="row"><span>Balances</span><span class="num">${F(sum(list, (d) => d.bal))}</span></div><div class="row"><span>Minimums</span><span class="num">${F(sum(list, (d) => d.min || 0))}</span></div><div class="row tot"><span>You plan to pay</span><span class="num">${F(sum(list, (d) => d.plan || 0))}</span></div></div></div>`;
     body = cutSeg + sumBox + (list.map((d) => {
       const s2 = debtStatus(d, p), paid = isPaid(p, d.id);
-      return `<div class="card g6"><div class="row"><div><div class="b">${esc(d.n)}</div><div class="mu sm">${d.type === 'paylater' ? 'PayLater' : 'Credit card'} · Due ${fmtDay(dueDate(d, p))}${d.min ? ' · Min ' + F(d.min) : ''}</div>${st.inst.filter((i) => i.card === d.id).map((i) => `<div class="mu sm">Includes ${esc(i.n)}: ${F(i.monthly)} a month</div>`).join('')}</div><div class="ra"><div class="num b">${F(d.bal)}</div><span class="pill ${s2[1]}">${s2[0]}</span></div></div>
+      return `<div class="card g6 cc" style="--cc:${hex(d.color)}"><div class="row"><div><div class="b">${dotOf(d.color)} ${esc(d.n)}</div><div class="mu sm">${d.type === 'paylater' ? 'PayLater' : 'Credit card'} · Due ${fmtDay(dueDate(d, p))}${d.min ? ' · Min ' + F(d.min) : ''}</div>${st.inst.filter((i) => i.card === d.id).map((i) => `<div class="mu sm">Includes ${esc(i.n)}: ${F(i.monthly)} a month</div>`).join('')}</div><div class="ra"><div class="num b">${F(d.bal)}</div><span class="pill ${s2[1]}">${s2[0]}</span></div></div>
       <div class="row ft"><span class="${d.plan == null ? 'mu' : 'b'}">${d.plan == null ? 'Amount to pay: not set' : 'You pay ' + F(d.plan)}</span><span style="display:flex;gap:8px"><button class="mini" data-a="editDebt" data-id="${d.id}">Edit</button><button class="mini ${paid ? 'done' : ''}" data-a="tick" data-id="${d.id}" ${d.plan > 0 || paid ? '' : 'disabled title="Set an amount first"'}>${paid ? 'Paid ✓' : 'Mark paid'}</button></span></div></div>`;
     }).join('') || '<div class="card tint mu">Nothing here yet.</div>') + `<button class="mini" data-a="addDebt">+ Add a card or PayLater</button>`;
   } else {
@@ -149,7 +155,7 @@ function debts() {
     const sumBox = `<div class="card"><div class="h2">Installments</div><div class="lines"><div class="row"><span>Paid on the 15th</span><span class="num">${F(by('15'))} a month</span></div><div class="row"><span>Paid on the 30th</span><span class="num">${F(by('30'))} a month</span></div>${viaCard ? `<div class="row"><span>Billed through your cards</span><span class="num">${F(viaCard)} a month</span></div>` : ''}<div class="row tot"><span>Still to pay in total</span><span class="num">${F(S.instLeft())}</span></div></div></div>`;
     body = sumBox + (st.inst.slice().sort((a, b) => (a.cut + String(a.due).padStart(2, '0')).localeCompare(b.cut + String(b.due).padStart(2, '0'))).map((i) => {
       const lk = S.linkOf(i), p = periodForType(lk ? lk.cut : i.cut, t), paid = lk ? isPaid(p, lk.id) : isPaid(p, i.id), done = i.paid >= i.months && !paid, s2 = debtStatus(lk || i, p);
-      return `<div class="card g6"><div class="row"><div><div class="b">${esc(i.n)}</div><div class="mu sm">${lk ? 'Charged to ' + esc(lk.n) + ' · Due ' + fmtDay(dueDate(lk, p)) : 'Paid on the ' + i.cut + 'th · Due ' + fmtDay(dueDate(i, p))} · ${F(i.monthly)} a month</div></div><div class="ra"><div class="num b">${F(Math.max(i.months - i.paid, 0) * i.monthly)} left</div>${done ? '<span class="pill p-ok">Fully paid</span>' : `<span class="pill ${s2[1]}">${s2[0]}</span>`}</div></div>
+      return `<div class="card g6 cc" style="--cc:${hex(lk ? lk.color : i.color)}"><div class="row"><div><div class="b">${dotOf(lk ? lk.color : i.color)} ${esc(i.n)}</div><div class="mu sm">${lk ? 'Charged to ' + esc(lk.n) + ' · Due ' + fmtDay(dueDate(lk, p)) : 'Paid on the ' + i.cut + 'th · Due ' + fmtDay(dueDate(i, p))} · ${F(i.monthly)} a month</div></div><div class="ra"><div class="num b">${F(Math.max(i.months - i.paid, 0) * i.monthly)} left</div>${done ? '<span class="pill p-ok">Fully paid</span>' : `<span class="pill ${s2[1]}">${s2[0]}</span>`}</div></div>
       <div class="bar mt"><div class="fill" style="width:${i.months ? Math.min(i.paid / i.months, 1) * 100 : 0}%"></div></div><div class="mu sm mt">${i.paid} of ${i.months} months paid</div>
       <div class="row ft"><button class="mini" data-a="editInst" data-id="${i.id}">Edit</button>${done ? '' : lk ? `<span class="mu sm">Paid when you tick ${esc(lk.n)}</span>` : `<button class="mini ${paid ? 'done' : ''}" data-a="tick" data-id="${i.id}">${paid ? 'Paid this month ✓' : 'Mark this month paid'}</button>`}</div></div>`;
     }).join('') || '<div class="card tint mu">No installments yet.</div>') + `<button class="mini" data-a="addInst">+ Add an installment</button>`;
@@ -260,6 +266,7 @@ function openForm(o) {
   const d = $('#dlg');
   const f = o.fields.map((x) => {
     const v = o.values[x.k] == null ? '' : o.values[x.k];
+    if (x.t === 'color') return `<label>${x.l}</label><div class="sw">${S.COLOR_NAMES.map((n) => `<label><input type="radio" name="${x.k}" value="${n}" ${n === v ? 'checked' : ''} aria-label="${n}"><span style="background:${hex(n)}"></span></label>`).join('')}</div>`;
     if (x.t === 'select') return `<label for="f_${x.k}">${x.l}</label><select id="f_${x.k}" name="${x.k}">${x.o.map((y) => `<option value="${esc(y[0])}" ${String(y[0]) === String(v) ? 'selected' : ''}>${esc(y[1])}</option>`).join('')}</select>`;
     return `<label for="f_${x.k}">${x.l}</label><input id="f_${x.k}" name="${x.k}" ${x.t === 'number' ? 'inputmode="decimal"' : ''} value="${esc(v)}" placeholder="${esc(x.ph || '')}" autocomplete="off">`;
   }).join('');
@@ -273,26 +280,26 @@ function openForm(o) {
 const optCut = [['15', '15th'], ['30', '30th']];
 
 function editDebt(id) {
-  const d = id ? S.state.debts.find((x) => x.id === id) : { n: '', type: 'card', cut: ui.dtab === '30' ? '30' : '15', bal: '', due: '', min: '', plan: '' };
+  const d = id ? S.state.debts.find((x) => x.id === id) : { n: '', type: 'card', color: S.COLOR_NAMES[S.state.debts.length % S.COLOR_NAMES.length], cut: ui.dtab === '30' ? '30' : '15', bal: '', due: '', min: '', plan: '' };
   openForm({
-    title: id ? 'Edit ' + esc(d.n) : 'Add a card', values: { n: d.n, type: d.type || 'card', cut: d.cut, bal: d.bal, due: d.due, min: d.min == null ? '' : d.min, plan: d.plan == null ? '' : d.plan },
+    title: id ? 'Edit ' + esc(d.n) : 'Add a card', values: { n: d.n, type: d.type || 'card', color: d.color, cut: d.cut, bal: d.bal, due: d.due, min: d.min == null ? '' : d.min, plan: d.plan == null ? '' : d.plan },
     hint: 'Leave "plan to pay" empty if you have not decided yet.',
-    fields: [{ k: 'n', l: 'Name' }, { k: 'type', l: 'Type', t: 'select', o: [['card', 'Credit card'], ['paylater', 'PayLater']] }, { k: 'cut', l: 'Paid on which cutoff', t: 'select', o: optCut }, { k: 'bal', l: 'Balance now', t: 'number' }, { k: 'due', l: 'Due day of the month (1 to 31)', t: 'number' }, { k: 'min', l: 'Minimum payment (optional)', t: 'number' }, { k: 'plan', l: 'You plan to pay this cutoff', t: 'number' }],
+    fields: [{ k: 'n', l: 'Name' }, { k: 'type', l: 'Type', t: 'select', o: [['card', 'Credit card'], ['paylater', 'PayLater']] }, { k: 'color', l: 'Color', t: 'color' }, { k: 'cut', l: 'Paid on which cutoff', t: 'select', o: optCut }, { k: 'bal', l: 'Balance now', t: 'number' }, { k: 'due', l: 'Due day of the month (1 to 31)', t: 'number' }, { k: 'min', l: 'Minimum payment (optional)', t: 'number' }, { k: 'plan', l: 'You plan to pay this cutoff', t: 'number' }],
     onSave: (v) => {
       if (!v.n.trim()) return 'Give it a name.'; const due = Math.round(num(v.due)); if (due < 1 || due > 31) return 'Due day must be 1 to 31.';
-      const o = { n: v.n.trim(), type: v.type, cut: v.cut, bal: num(v.bal), due, min: String(v.min).trim() ? num(v.min) : null, plan: String(v.plan).trim() ? num(v.plan) : null };
+      const o = { n: v.n.trim(), type: v.type, color: v.color || d.color, cut: v.cut, bal: num(v.bal), due, min: String(v.min).trim() ? num(v.min) : null, plan: String(v.plan).trim() ? num(v.plan) : null };
       if (id) Object.assign(d, o); else S.state.debts.push(Object.assign({ id: uid() }, o));
     },
     onDelete: id ? () => { S.state.debts = S.state.debts.filter((x) => x.id !== id); S.state.inst.forEach((i) => { if (i.card === id) i.card = ''; }); } : null
   });
 }
 function editInst(id) {
-  const i = id ? S.state.inst.find((x) => x.id === id) : { n: '', card: '', cut: ui.dtab === '15' ? '15' : '30', due: '', months: '', paid: 0, monthly: '' };
+  const i = id ? S.state.inst.find((x) => x.id === id) : { n: '', card: '', color: 'orange', cut: ui.dtab === '15' ? '15' : '30', due: '', months: '', paid: 0, monthly: '' };
   openForm({
     title: id ? 'Edit ' + esc(i.n) : 'Add an installment', values: i,
     hint: 'If it is billed on a card, choose the card. It is then paid when you tick that card, and gets no line of its own on the Sheet.',
-    fields: [{ k: 'n', l: 'Name' }, { k: 'card', l: 'Charged to card', t: 'select', o: [['', 'None, I pay it directly']].concat(S.state.debts.map((d) => [d.id, d.n])) }, { k: 'cut', l: 'If paid directly: which cutoff', t: 'select', o: optCut }, { k: 'due', l: 'If paid directly: due day (1 to 31)', t: 'number' }, { k: 'monthly', l: 'Amount per month', t: 'number' }, { k: 'months', l: 'Total months', t: 'number' }, { k: 'paid', l: 'Months already paid', t: 'number' }],
-    onSave: (v) => { if (!v.n.trim()) return 'Give it a name.'; const due = Math.round(num(v.due)) || 1; if (due < 1 || due > 31) return 'Due day must be 1 to 31.'; const o = { n: v.n.trim(), card: v.card, cut: v.cut, due, monthly: num(v.monthly), months: Math.round(num(v.months)), paid: Math.min(Math.round(num(v.paid)), Math.round(num(v.months))) }; if (o.months < 1) return 'Total months must be at least 1.'; if (id) Object.assign(i, o); else S.state.inst.push(Object.assign({ id: uid() }, o)); },
+    fields: [{ k: 'n', l: 'Name' }, { k: 'card', l: 'Charged to card', t: 'select', o: [['', 'None, I pay it directly']].concat(S.state.debts.map((d) => [d.id, d.n])) }, { k: 'color', l: 'Color (if paid directly)', t: 'color' }, { k: 'cut', l: 'If paid directly: which cutoff', t: 'select', o: optCut }, { k: 'due', l: 'If paid directly: due day (1 to 31)', t: 'number' }, { k: 'monthly', l: 'Amount per month', t: 'number' }, { k: 'months', l: 'Total months', t: 'number' }, { k: 'paid', l: 'Months already paid', t: 'number' }],
+    onSave: (v) => { if (!v.n.trim()) return 'Give it a name.'; const due = Math.round(num(v.due)) || 1; if (due < 1 || due > 31) return 'Due day must be 1 to 31.'; const o = { n: v.n.trim(), card: v.card, color: v.color || i.color, cut: v.cut, due, monthly: num(v.monthly), months: Math.round(num(v.months)), paid: Math.min(Math.round(num(v.paid)), Math.round(num(v.months))) }; if (o.months < 1) return 'Total months must be at least 1.'; if (id) Object.assign(i, o); else S.state.inst.push(Object.assign({ id: uid() }, o)); },
     onDelete: id ? () => { S.state.inst = S.state.inst.filter((x) => x.id !== id); } : null
   });
 }
@@ -379,7 +386,7 @@ document.addEventListener('change', (ev) => {
 function remind(force) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   const day = new Date().toISOString().slice(0, 10); if (!force && localStorage.getItem('et-notif') === day) return;
-  const t = today(), due = S.state.debts.concat(S.state.inst.filter((i) => i.paid < i.months && !S.linkOf(i))).map((d) => ({ d, p: periodForType(d.cut, t) })).filter((x) => !isPaid(x.p, x.d.id)).map((x) => ({ n: x.d.n, x: daysBetween(dueDate(x.d, x.p), t) })).filter((x) => x.x <= 2).sort((a, b) => a.x - b.x);
+  const t = today(), due = S.state.debts.concat(S.state.inst.filter((i) => i.paid < i.months && !S.linkOf(i))).filter((d) => d.cut !== doneCut()).map((d) => ({ d, p: periodForType(d.cut, t) })).filter((x) => !isPaid(x.p, x.d.id)).map((x) => ({ n: x.d.n, x: daysBetween(dueDate(x.d, x.p), t) })).filter((x) => x.x <= 2).sort((a, b) => a.x - b.x);
   if (!due.length) return; localStorage.setItem('et-notif', day);
   const body = due.slice(0, 4).map((x) => x.n + (x.x < 0 ? ' overdue' : x.x === 0 ? ' today' : ' in ' + x.x + 'd')).join(', ');
   navigator.serviceWorker.ready.then((r) => r.showNotification('Payments due soon', { body, icon: 'icons/icon-192.png' }));

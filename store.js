@@ -1,6 +1,7 @@
 // State, saving, and cutoff (period) helpers. No dependencies.
 const KEY = 'expense-tracker-v1';
 
+export const COLOR_NAMES = ['blue', 'purple', 'teal', 'green', 'orange', 'pink', 'red', 'gold'];
 export const uid = () => Math.random().toString(36).slice(2, 9);
 export const num = (v) => parseFloat(String(v == null ? '' : v).replace(/,/g, '')) || 0;
 export const peso = (n) => (n < 0 ? '−' : '') + '₱' + Math.abs(Math.round(n)).toLocaleString('en-US');
@@ -28,12 +29,12 @@ export function defaults() {
     ],
     // Sample cards. Replace them in the Debts tab with your own.
     debts: [
-      { id: 'sa', n: 'Sample Card A', type: 'card', cut: '15', bal: 10000, due: 18, min: 500, plan: 500 },
-      { id: 'sb', n: 'Sample PayLater', type: 'paylater', cut: '15', bal: 2000, due: 20, min: null, plan: 2000 },
-      { id: 'sc', n: 'Sample Card B', type: 'card', cut: '30', bal: 15000, due: 5, min: 800, plan: null }
+      { id: 'sa', n: 'Sample Card A', type: 'card', color: 'blue', cut: '15', bal: 10000, due: 18, min: 500, plan: 500 },
+      { id: 'sb', n: 'Sample PayLater', type: 'paylater', color: 'purple', cut: '15', bal: 2000, due: 20, min: null, plan: 2000 },
+      { id: 'sc', n: 'Sample Card B', type: 'card', color: 'teal', cut: '30', bal: 15000, due: 5, min: 800, plan: null }
     ],
     inst: [
-      { id: 'i1', n: 'Sample installment', cut: '30', due: 5, months: 6, paid: 2, monthly: 1500 }
+      { id: 'i1', n: 'Sample installment', color: 'orange', cut: '30', due: 5, months: 6, paid: 2, monthly: 1500 }
     ],
     personal: [],
     paid: {},   // cutoff key -> { lineOrDebtId: amountAppliedToBalance (0 for plain lines) }
@@ -51,8 +52,8 @@ export const setPushHook = (fn) => { pushHook = fn; };
 
 // Fills in fields that older saved data does not have yet.
 function normalize(s) {
-  (s.debts || []).forEach((d) => { if (!d.type) d.type = 'card'; });
-  (s.inst || []).forEach((i) => { if (!i.cut) i.cut = '30'; if (!i.due) i.due = 1; if (i.card == null) i.card = ''; });
+  (s.debts || []).forEach((d, k) => { if (!d.type) d.type = 'card'; if (!d.color) d.color = COLOR_NAMES[k % COLOR_NAMES.length]; });
+  (s.inst || []).forEach((i) => { if (!i.cut) i.cut = '30'; if (!i.due) i.due = 1; if (i.card == null) i.card = ''; if (!i.color) i.color = 'orange'; });
   return s;
 }
 function load() {
@@ -103,6 +104,12 @@ export function periodForType(type, t) {
 }
 export const prevPeriod = (p) => (p.type === '30' ? makePeriod('15', p.y, p.m) : makePeriod('30', p.y, p.m - 1));
 
+// Which cutoff to open by default, by the day of the month:
+// the 15th itself -> 15th; the 16th up to the 30th -> 30th; the 31st up to the 14th -> the next 15th.
+export function defaultCut(t) {
+  const d = t.getDate();
+  return d >= 16 && d <= Math.min(30, lastDay(t.getFullYear(), t.getMonth())) ? '30' : '15';
+}
 export function dueDate(debt, p) {
   if (p.type === '15') return new Date(p.y, p.m, debt.due);
   const d = debt.due >= 15 ? new Date(p.y, p.m, Math.min(debt.due, lastDay(p.y, p.m))) : new Date(p.y, p.m + 1, debt.due);
@@ -126,10 +133,10 @@ export function calc(p) {
   const salary = salaryOf(p);
   const lines = state.lines.filter((l) => l.cut === p.type || l.cut === 'both').map((l) => ({ id: l.id, n: l.n, a: lineAmt(l, p), k: l.kind, ask: l.ask }));
   const debts = state.debts.filter((d) => d.cut === p.type && d.plan != null && d.plan > 0)
-    .map((d) => ({ id: d.id, n: d.n, a: d.plan, k: 'd', min: Math.min(d.plan, d.min || 0), due: dueDate(d, p) }));
+    .map((d) => ({ id: d.id, n: d.n, a: d.plan, k: 'd', color: d.color, min: Math.min(d.plan, d.min || 0), due: dueDate(d, p) }));
   // an installment stays on the sheet for the cutoff where you ticked its last month
   const inst = state.inst.filter((i) => !linkOf(i) && i.cut === p.type && (i.paid < i.months || isPaid(p, i.id)))
-    .map((i) => ({ id: i.id, n: i.n, a: i.monthly, k: 'i', due: dueDate(i, p) }));
+    .map((i) => ({ id: i.id, n: i.n, a: i.monthly, k: 'i', color: i.color, due: dueDate(i, p) }));
   const all = lines.concat(debts, inst);
   const sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
   const sk = (k) => sum(all.filter((x) => x.k === k), (x) => x.a);
